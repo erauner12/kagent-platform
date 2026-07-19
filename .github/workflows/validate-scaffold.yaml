@@ -1,0 +1,84 @@
+name: 🧱 Validate Scaffold
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+# Template-repo-only scaffold-integrity gate. The k8s/ Kustomize tree + ksail
+# configs are this template's core deliverable — every new instance inherits them
+# — so a PR that breaks the scaffold (a renamed/removed resource, a YAML error, a
+# bad ${VAR} substitution) must not merge green and ship broken manifests
+# downstream. This job runs ONLY in the template repo; it no-ops in instances
+# created from it (the guard below is false there), mirroring how cd.yaml /
+# release.yaml run only in instances. Instances validate their live cluster via
+# ci.yaml's ephemeral system-test instead (which needs secrets the template lacks).
+#
+# It is intentionally simpler than the tenant template's kubeconform job: ksail's
+# own `workload validate` already runs kustomize-build + kubeconform schema
+# validation + Flux ${VAR} substitution in one step, so re-implementing those here
+# would only duplicate ksail's gate. Both the local (ksail.yaml) and prod
+# (ksail.prod.yaml) configs are validated; the prod config references a GHCR
+# registry field that expands a ${GHCR_TOKEN} env, so a dummy value is supplied
+# purely so the expansion succeeds during validation (nothing is pushed).
+jobs:
+  validate-scaffold:
+    name: Validate Scaffold
+    if: github.repository == 'devantler-tech/platform-template'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # checkout
+    steps:
+      - name: 🛡️ Harden runner
+        uses: step-security/harden-runner@bf7454d06d71f1098171f2acdf0cd4708d7b5920 # v2.20.0
+        with:
+          egress-policy: audit
+
+      - name: 📑 Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false # read-only job; never pushes, so don't keep the token
+
+      - name: ⚙️ Setup KSail
+        # Install the KSail CLI from the release tarball via curl — the same
+        # method as cd.yaml so the validate gate and the deploy path can never
+        # validate against different ksail versions. Renovate keeps this pin
+        # current via the custom regex manager in .github/renovate.json.
+        env:
+          # renovate: datasource=github-releases depName=devantler-tech/ksail extractVersion=^v(?<version>.+)$
+          KSAIL_VERSION: "7.23.4"
+        run: |
+          curl -fsSL "https://github.com/devantler-tech/ksail/releases/download/v${KSAIL_VERSION}/ksail_${KSAIL_VERSION}_linux_amd64.tar.gz" -o /tmp/ksail.tar.gz
+          tar -xzf /tmp/ksail.tar.gz -C /tmp
+          sudo install /tmp/ksail /usr/local/bin/ksail
+          ksail --version
+
+      - name: 🔭 Validate default-off observability option
+        # Coroot stays absent from the default provider paths. The validator also
+        # renders the explicit local/prod profiles selected through KSail.
+        run: ./scripts/validate-observability-option.sh
+
+      - name: 🏷️ Validate default-off recommended workload labels
+        # Existing instances keep their default paths. Exercise the explicit
+        # profiles and the exact immutable shared-policy contract.
+        run: ./scripts/validate-recommended-labels-option.sh
+
+      - name: 🛡️ Validate shared cluster policies
+        # Hold the shared Helm remediation policy to its reviewed immutable
+        # source and rendered behavior instead of trusting a URL-only build.
+        run: ./scripts/validate-shared-cluster-policies.sh
+
+      - name: ✅ Validate local manifests
+        # ksail workload validate = kustomize build + kubeconform + Flux ${VAR}
+        # substitution. A broken kustomization, an invalid resource, or an
+        # unresolved variable fails here before it can ship to an instance.
+        run: ksail --config ksail.yaml workload validate
+
+      - name: ✅ Validate prod manifests
+        # ksail.prod.yaml's localRegistry field embeds ${GHCR_TOKEN}; supply a
+        # dummy value so the field expands during validation. Nothing is pushed —
+        # this only renders + schema-validates the prod cluster's manifests.
+        env:
+          GHCR_TOKEN: placeholder
+        run: ksail --config ksail.prod.yaml workload validate
