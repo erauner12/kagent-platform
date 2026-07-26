@@ -20,7 +20,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: devantler-tech/actions/.github/workflows/template-sync.yaml@5de934e076503c897d43d85680406f8d1d9356b7 # v10.0.0
+    uses: devantler-tech/actions/.github/workflows/template-sync.yaml@4caaa94e681a5627e8c77d2910dc51ea2ab34c5c # v10.2.4
     with:
       source-repo-path: devantler-tech/platform-template
     secrets:
