@@ -341,7 +341,7 @@ jobs:
     permissions: {}
     steps:
       - name: 📊 Evaluate job results
-        uses: devantler-tech/actions/aggregate-job-checks@5de934e076503c897d43d85680406f8d1d9356b7 # v10.0.0
+        uses: devantler-tech/actions/aggregate-job-checks@9e6c7b30673d95f88f7a21979de3c2a4913fb1a6 # v12.0.1
         with:
           job-results: >-
             ${{ needs.changes.result }}
